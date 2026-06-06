@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KB Search</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #21262d;
+    --text: #e6edf3;
+    --text-dim: #8b949e;
+    --accent: #f47067;
+    --accent-dim: #f4706733;
+    --score-low: #484f58;
+    --score-med: #d29922;
+    --score-high: #f0883e;
+    --score-critical: #f85149;
+    --highlight: #d29922;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── Top Bar ─────────────────────────────────────── */
+  #topbar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 24px; background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    height: 56px; flex-shrink: 0;
+  }
+
+  #logo {
+    font-size: 18px; font-weight: 700; white-space: nowrap;
+    background: linear-gradient(135deg, var(--accent), #f97316);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    letter-spacing: -0.5px;
+  }
+
+  #search-form {
+    flex: 1; max-width: 640px; margin: 0 auto;
+    position: relative; display: flex; align-items: center;
+  }
+
+  #search-input {
+    width: 100%; padding: 8px 12px 8px 36px; border-radius: 8px;
+    border: 1px solid var(--border); background: #0d1117;
+    color: var(--text); font-size: 14px; outline: none;
+    transition: border-color .2s, box-shadow .2s;
+  }
+
+  #search-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-dim);
+  }
+
+  #search-input::placeholder { color: var(--text-dim); }
+
+  .search-icon {
+    position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+    color: var(--text-dim); pointer-events: none;
+  }
+
+  #cmd-hint {
+    position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+    font-size: 11px; padding: 2px 6px; border-radius: 4px;
+    background: #1a1f26; border: 1px solid var(--border);
+    color: var(--text-dim); pointer-events: none; display: none;
+  }
+
+  #search-form:hover #cmd-hint { display: block; }
+
+  #source-filter {
+    padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: #0d1117; color: var(--text); font-size: 13px; cursor: pointer;
+    outline: none; height: 36px;
+  }
+
+  #source-filter:focus { border-color: var(--accent); }
+  #source-filter option { background: var(--panel); }
+
+  /* ── Layout ──────────────────────────────────────── */
+  #main { display: flex; height: calc(100vh - 56px); overflow: hidden; }
+
+  /* Sidebar */
+  #sidebar {
+    width: 320px; min-width: 320px; background: var(--panel);
+    border-right: 1px solid var(--border); overflow-y: auto;
+    display: flex; flex-direction: column; transition: transform .3s, opacity .3s;
+  }
+
+  #sidebar-header {
+    padding: 16px; border-bottom: 1px solid var(--border);
+    font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--text-dim); display: flex; justify-content: space-between; align-items: center;
+  }
+
+  #sidebar-toggle {
+    background: none; border: none; color: var(--text-dim); cursor: pointer;
+    font-size: 18px; padding: 4px; line-height: 1;
+  }
+
+  .sidebar-filters {
+    padding: 8px 16px; display: flex; gap: 4px; border-bottom: 1px solid var(--border);
+  }
+
+  .sf-btn {
+    padding: 4px 10px; border-radius: 6px; border: none; font-size: 12px;
+    background: transparent; color: var(--text-dim); cursor: pointer; transition: all .15s;
+  }
+
+  .sf-btn:hover { background: rgba(255,255,255,.06); }
+  .sf-btn.active { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
+
+  #file-list { list-style: none; overflow-y: auto; flex: 1; }
+
+  .file-item {
+    padding: 12px 16px; border-bottom: 1px solid rgba(33,38,45,.6);
+    cursor: pointer; transition: background .15s; display: flex; gap: 10px; align-items: flex-start;
+  }
+
+  .file-item:hover { background: rgba(255,255,255,.03); }
+  .file-item.active { background: var(--accent-dim); border-right: 3px solid var(--accent); }
+
+  .file-meta { font-size: 10px; color: var(--text-dim); display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+
+  .file-title {
+    font-size: 13px; line-height: 1.4; font-weight: 500; margin-top: 2px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+
+  /* ── Content Area ─────────────────────────────────── */
+  #content { flex: 1; overflow-y: auto; padding: 0; }
+
+  /* Empty state */
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    height: 100%; text-align: center; color: var(--text-dim); padding: 40px;
+  }
+
+  .empty-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.4; }
+  .empty-text { font-size: 16px; margin-bottom: 8px; color: var(--text); }
+  .empty-sub { font-size: 13px; line-height: 1.5; max-width: 320px; }
+
+  /* ── Search Results ──────────────────────────────── */
+  #results-panel { padding: 0; }
+
+  .results-header {
+    padding: 16px 24px; border-bottom: 1px solid var(--border);
+    font-size: 13px; color: var(--text-dim); display: flex; align-items: center; gap: 8px;
+  }
+
+  .results-count { color: var(--accent); font-weight: 600; }
+
+  .result-item {
+    padding: 20px 24px; border-bottom: 1px solid rgba(33,38,45,.4);
+    cursor: pointer; transition: background .15s; animation: fadeIn .2s ease-out;
+  }
+
+  .result-item:hover { background: rgba(255,255,255,.02); }
+
+  @keyframes fadeIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+
+  .result-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+
+  .score-badge {
+    font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+    min-width: 36px; text-align: center;
+  }
+
+  .score-low { background: var(--score-low); color: #e6edf3; }
+  .score-med { background: rgba(210,153,34,.2); color: var(--score-med); }
+  .score-high { background: rgba(240,136,62,.2); color: var(--score-high); }
+  .score-critical { background: rgba(248,81,73,.2); color: var(--score-critical); }
+
+  .source-tag {
+    font-size: 10px; text-transform: uppercase; letter-spacing: .5px;
+    padding: 2px 8px; border-radius: 4px; background: rgba(255,255,255,.06); color: var(--text-dim);
+  }
+
+  .result-title {
+    font-size: 15px; font-weight: 600; margin-bottom: 4px; line-height: 1.3;
+  }
+
+  .result-snippet {
+    font-size: 13px; color: var(--text-dim); line-height: 1.6;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+
+  .result-snippet mark {
+    background: rgba(240,160,64,.3); color: var(--score-med); border-radius: 2px; padding: 0 2px;
+  }
+
+  /* ── Reader View ─────────────────────────────────── */
+  #reader { display: none; flex-direction: column; overflow-y: auto; }
+  #reader.active { display: block; }
+  #results-panel.hidden { display: none; }
+
+  .reader-bar {
+    display: flex; align-items: center; gap: 12px; padding: 12px 24px;
+    border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 10;
+    font-size: 12px; color: var(--text-dim);
+  }
+
+  #back-btn {
+    background: none; border: 1px solid var(--border); padding: 4px 12px;
+    border-radius: 6px; color: var(--text); cursor: pointer; font-size: 12px;
+    transition: all .15s; display: flex; align-items: center; gap: 4px;
+  }
+
+  #back-btn:hover { background: rgba(255,255,255,.06); border-color: var(--accent); color: var(--accent); }
+
+  .reader-title { font-size: 18px; font-weight: 700; flex: 1; }
+  .reader-meta { display: flex; gap: 12px; align-items: center; }
+
+  #reader-body {
+    max-width: 840px; margin: 0 auto; padding: 32px 24px 60px;
+    font-size: 15px; line-height: 1.7; color: var(--text);
+  }
+
+  #reader-body h1 { font-size: 28px; margin: 24px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  #reader-body h2 { font-size: 22px; margin: 20px 0 10px; }
+  #reader-body h3 { font-size: 17px; margin: 16px 0 8px; color: var(--text); }
+  #reader-body p { margin-bottom: 12px; }
+  #reader-body ul { padding-left: 24px; margin: 12px 0; }
+  #reader-body li { margin-bottom: 6px; }
+  #reader-body strong { color: var(--text); font-weight: 600; }
+  #reader-body code { background: rgba(255,255,255,.06); padding: 2px 6px; border-radius: 4px; font-family: 'SF Mono', monospace; font-size: 13px; }
+  #reader-body a { color: var(--accent); text-decoration: none; }
+  #reader-body a:hover { text-decoration: underline; }
+  #reader-body hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+  #reader-body dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 16px 0; }
+  #reader-body div[style*="flex-shrink"] { background: rgba(255,255,255,.03); padding: 6px 10px; border-radius: 6px; }
+
+  /* ── Loading / Error States ──────────────────────── */
+  .loading { text-align: center; padding: 40px; color: var(--text-dim); }
+  .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .error-msg { color: var(--score-critical); padding: 20px; text-align: center; }
+
+  /* ── Responsive ──────────────────────────────────── */
+  @media (max-width: 768px) {
+    #sidebar { position: fixed; left: 0; top: 56px; bottom: 0; transform: translateX(-100%); z-index: 100; }
+    #sidebar.open { transform: translateX(0); box-shadow: 4px 0 20px rgba(0,0,0,.5); }
+    #mobile-menu-btn { display: block !important; }
+    .reader-title { font-size: 16px; }
+  }
+
+  @media (min-width: 769px) {
+    #mobile-menu-btn { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Top Bar -->
+<div id="topbar">
+  <div id="logo">🔍 KB Search</div>
+  <button id="mobile-menu-btn" onclick="toggleSidebar()" style="background:none;border:none;color:var(--text);font-size:18px;cursor:pointer;">☰</button>
+
+  <form id="search-form" onsubmit="return false()">
+    <span class="search-icon">🔎</span>
+    <input type="text" id="search-input" placeholder="Search briefing files..." autofocus autocomplete="off">
+    <span id="cmd-hint">⌘ K</span>
+  </form>
+
+  <select id="source-filter" onchange="updateFilter(this.value)">
+    <option value="all" selected>All sources</option>
+    <option value="briefings">Briefings</option>
+    <option value="briefs">Briefs</option>
+    <option value="signals_journal">Signals</option>
+    <option value="policies">Policies</option>
+    <option value="concepts">Concepts</option>
+  </select>
+</div>
+
+<!-- Main Layout -->
+<div id="main">
+
+  <!-- Sidebar -->
+  <div id="sidebar">
+    <div id="sidebar-header">
+      <span>All Files</span>
+      <button id="sidebar-toggle" onclick="toggleSidebar()" title="Close sidebar">✕</button>
+    </div>
+    <div class="sidebar-filters" id="source-buttons"></div>
+    <ul id="file-list"></ul>
+  </div>
+
+  <!-- Content Area -->
+  <div id="content">
+    <!-- Search Results Panel -->
+    <div id="results-panel">
+      <div class="results-header">
+        <span id="result-count-label">Start typing to search briefing files...</span>
+      </div>
+      <div id="results-list"></div>
+    </div>
+
+    <!-- Reader View -->
+    <div id="reader">
+      <div class="reader-bar">
+        <button id="back-btn" onclick="showResults()">← Results</button>
+        <span class="reader-title" id="reader-title"></span>
+        <div class="reader-meta">
+          <span id="reader-source"></span>
+          <span id="reader-date"></span>
+        </div>
+      </div>
+      <div id="reader-body"></div>
+    </div>
+
+    <!-- Empty State -->
+    <div class="empty-state" id="empty-state">
+      <div class="empty-icon">📚</div>
+      <div class="empty-text">KB Search</div>
+      <div class="empty-sub">Search across your briefing files, signals journal, policies, and concepts.<br>Paste or type a query above to get started.</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────
+let currentSource = 'all';
+let allFiles = [];
+let searchResults = [];
+let debounceTimer = null;
+let readerOpen = false;
+
+const sources = ['briefings', 'briefs', 'signals_journal', 'policies', 'concepts'];
+const sourceNames = { briefings: 'Briefings', briefs: 'Briefs', signals_journal: 'Signals', policies: 'Policies', concepts: 'Concepts' };
+
+// ── Initialization ───────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  loadFiles();
+  setupKeyboardShortcut();
+});
+
+function setupKeyboardShortcut() {
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      e.preventDefault();
+      document.getElementById('search-input').focus();
+    }
+  });
+}
+
+// ── File List / Sidebar ──────────────────────────────────
+async function loadFiles() {
+  try {
+    const resp = await fetch(`/files?source=all`);
+    if (!resp.ok) throw new Error('Failed to load files');
+    const data = await resp.json();
+    allFiles = data.items || [];
+
+    // Build filter buttons
+    const btnsContainer = document.getElementById('source-buttons');
+    btnsContainer.innerHTML = '<button class="sf-btn active" onclick="filterSidebar(null,this)">All</button>';
+    for (const src of sources) {
+      const count = data.sources?.[src] || 0;
+      if (count > 0) {
+        btnsContainer.innerHTML += `<button class="sf-btn" onclick="filterSidebar('${src}',this)">${sourceNames[src]} (${count})</button>`;
+      }
+    }
+
+    renderFileList(allFiles);
+  } catch (e) {
+    console.error('Failed to load files:', e);
+  }
+}
+
+function renderFileList(files) {
+  const list = document.getElementById('file-list');
+  list.innerHTML = '';
+  if (!files || files.length === 0) {
+    list.innerHTML = '<li style="padding:20px;text-align:center;color:var(--text-dim);font-size:13px;">No files found</li>';
+    return;
+  }
+
+  for (const f of files) {
+    const li = document.createElement('li');
+    li.className = 'file-item';
+    li.dataset.filename = f.filename || '';
+    const dateStr = f.date ? formatShortDate(f.date) : '';
+    li.innerHTML = `
+      <div style="flex:1;min-width:0">
+        <div class="file-meta">${dateStr} <span class="source-tag">${(sourceNames[f.source] || f.source).substring(0,4)}</span></div>
+        <div class="file-title" title="${escapeHtml(f.title)}">${escapeHtml(f.title)}</div>
+      </div>
+    `;
+    li.addEventListener('click', () => openFile(f.filename));
+    list.appendChild(li);
+  }
+}
+
+function filterSidebar(src, btnEl) {
+  // Update active button
+  document.querySelectorAll('.sf-btn').forEach(b => b.classList.remove('active'));
+  if (btnEl) btnEl.classList.add('active');
+
+  const filtered = src ? allFiles.filter(f => f.source === src) : allFiles;
+  renderFileList(filtered);
+}
+
+// ── Search ───────────────────────────────────────────────
+const searchInput = document.getElementById('search-input');
+searchInput.addEventListener('input', (e) => {
+  clearTimeout(debounceTimer);
+  const query = e.target.value.trim();
+  if (!query) {
+    clearResults();
+    return;
+  }
+  debounceTimer = setTimeout(() => doSearch(query), 300);
+});
+
+async function doSearch(query) {
+  showLoading();
+  try {
+    const q = encodeURIComponent(query);
+    const src = currentSource === 'all' ? '' : `&source=${currentSource}`;
+    const resp = await fetch(`/search?q=${q}${src}`);
+    if (!resp.ok) throw new Error('Search failed');
+    const data = await resp.json();
+    displayResults(data.results || [], data.total_results, query);
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+function displayResults(results, total, query) {
+  hideEmpty();
+  document.getElementById('result-count-label').innerHTML = `<span class="results-count">${total}</span> results for "${escapeHtml(query)}"`;
+
+  const list = document.getElementById('results-list');
+  list.innerHTML = '';
+
+  if (results.length === 0) {
+    list.innerHTML = `<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-text">No results found</div><div class="empty-sub">Try a different query or source filter</div></div>`;
+    return;
+  }
+
+  for (const r of results) {
+    const li = document.createElement('div');
+    li.className = 'result-item';
+    li.dataset.source = r.source || '';
+
+    const scoreClass = getScoreClass(r.score);
+    const sourceTag = sourceNames[r.source] || r.source;
+
+    // Build snippets with highlighted terms
+    let snippetHtml = escapeHtml(r.snippet || '');
+    if (query) {
+      const terms = query.split(/\s+/).filter(t => t.length > 1);
+      for (const term of terms) {
+        const pattern = new RegExp(`(${escapeRegex(term)})`, 'gi');
+        snippetHtml = snippetHtml.replace(pattern, '<mark>$1</mark>');
+      }
+    }
+
+    li.innerHTML = `
+      <div class="result-top">
+        <span class="score-badge ${scoreClass}">${r.score}</span>
+        <span class="source-tag" style="font-size:9px;padding:2px 6px;">${escapeHtml(sourceTag)}</span>
+        ${r.date ? `<span style="font-size:11px;color:var(--text-dim)">${formatShortDate(r.date)}</span>` : ''}
+      </div>
+      <div class="result-title">${escapeHtml(r.title)}</div>
+      <div class="result-snippet">${snippetHtml}</div>
+    `;
+
+    li.addEventListener('click', () => openReader(r));
+    list.appendChild(li);
+  }
+}
+
+function clearResults() {
+  document.getElementById('results-list').innerHTML = '';
+  document.getElementById('result-count-label').textContent = 'Start typing to search briefing files...';
+  hideLoader();
+  hideEmpty();
+}
+
+// ── Reader View ──────────────────────────────────────────
+async function openReader(result) {
+  readerOpen = true;
+  showLoading();
+
+  // Highlight sidebar item matching this result
+  const filename = result._filename || (result.title || '').substring(0,20);
+
+  try {
+    const src = currentSource === 'all' && result.source ? `&source=${result.source}` : '';
+    const resp = await fetch(`/read?file=${encodeURIComponent(filename)}${src}`);
+    if (!resp.ok) throw new Error(`Failed to load: ${filename}`);
+    const data = await resp.json();
+
+    document.getElementById('reader-title').textContent = data.title || filename;
+    document.getElementById('reader-source').innerHTML = `<span class="source-tag">${(sourceNames[data.source] || data.source)}</span>`;
+    document.getElementById('reader-date').textContent = data.date ? `📅 ${formatFullDate(data.date)}` : '';
+
+    document.getElementById('reader-body').innerHTML = data.content_html || '<p>No content available.</p>';
+    document.getElementById('reader-source').style.display = 'inline';
+    document.getElementById('reader-date').style.display = 'inline';
+
+    document.getElementById('results-panel').classList.add('hidden');
+    document.getElementById('reader').classList.add('active');
+    document.getElementById('content').scrollTop = 0;
+  } catch (e) {
+    document.getElementById('reader-body').innerHTML = `<div class="error-msg">Error loading content: ${escapeHtml(e.message)}</div>`;
+    document.getElementById('results-panel').classList.add('hidden');
+    document.getElementById('reader').classList.add('active');
+  }
+}
+
+async function openFile(filename) {
+  const fileItem = allFiles.find(f => f.filename === filename);
+  if (!fileItem) return;
+
+  // Update source filter to match
+  if (fileItem.source !== currentSource) {
+    currentSource = fileItem.source;
+    document.getElementById('source-filter').value = fileItem.source;
+    updateFilter(fileItem.source);
+  }
+
+  openReader({ title: fileItem.title, filename: filename, _filename: filename, source: fileItem.source, date: fileItem.date });
+}
+
+function showResults() {
+  readerOpen = false;
+  document.getElementById('results-panel').classList.remove('hidden');
+  document.getElementById('reader').classList.remove('active');
+}
+
+document.getElementById('back-btn').addEventListener('click', () => {
+  if (window.innerWidth <= 768) toggleSidebar(); // close sidebar on mobile after back
+});
+
+// ── Filter ───────────────────────────────────────────────
+function updateFilter(filter) {
+  currentSource = filter;
+  document.querySelectorAll('.sf-btn').forEach(b => b.classList.remove('active'));
+  const allBtn = document.querySelector('.sf-btn');
+  if (allBtn && !filter) allBtn.classList.add('active');
+
+  // If there's an active search, redo it
+  const query = searchInput.value.trim();
+  if (query) doSearch(query);
+}
+
+// ── Helpers ───────────────────────────────────────────────
+function getScoreClass(score) {
+  const s = Number(score);
+  if (s >= 8) return 'score-critical';
+  if (s >= 5) return 'score-high';
+  if (s >= 3) return 'score-med';
+  return 'score-low';
+}
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+}
+
+function showLoading() {
+  // Hide empty state, add spinner to active panel
+  const panel = readerOpen ? document.getElementById('reader-body') : document.getElementById('results-list');
+  if (panel) panel.innerHTML += '<div class="loading"><div class="spinner"></div></div>';
+}
+
+function hideLoader() {
+  document.querySelectorAll('.loading').forEach(el => el.remove());
+}
+
+function showError(msg) {
+  const target = readerOpen ? 'reader-body' : 'results-list';
+  const el = document.getElementById(target);
+  if (el) el.innerHTML += `<div class="error-msg">${escapeHtml(msg)}</div>`;
+}
+
+function hideEmpty() {
+  document.getElementById('empty-state').style.display = 'none';
+}
+
+function formatShortDate(dateStr) {
+  if (!dateStr || dateStr.length < 10) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d)) return dateStr;
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${months[d.getMonth()]} ${d.getDate()}`;
+}
+
+function formatFullDate(dateStr) {
+  if (!dateStr || dateStr.length < 10) return dateStr;
+  const d = new Date(dateStr);
+  if (isNaN(d)) return dateStr;
+  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function escapeHtml(s) {
+  if (!s) return '';
+  const div = document.createElement('div');
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+</script>
+</body>
+</html>
